@@ -3,7 +3,10 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="theme-color" content="#fff5ec">
+<link rel="preconnect" href="https://mama-bot.tujmetovila04.workers.dev" crossorigin>
 <title>Юлия Туйметова — с Днём матери</title>
+<noscript><style>.reveal{opacity:1!important;transform:none!important}</style></noscript>
 <style>
   * { margin: 0; padding: 0; box-sizing: border-box; }
 
@@ -54,9 +57,7 @@
   nav {
     position: fixed;
     top: 0; left: 0; right: 0;
-    background: rgba(255, 245, 236, 0.85);
-    backdrop-filter: blur(12px);
-    -webkit-backdrop-filter: blur(12px);
+    background: rgba(255, 245, 236, 0.97);
     padding: 18px 40px;
     display: flex;
     justify-content: space-between;
@@ -131,7 +132,7 @@
     -webkit-background-clip: text;
     background-clip: text;
     -webkit-text-fill-color: transparent;
-    animation: fadeUp 1.2s 0.5s forwards, shimmer 6s ease-in-out infinite;
+    animation: fadeUp 1.2s 0.5s forwards;
     opacity: 0;
   }
   @keyframes shimmer {
@@ -175,7 +176,7 @@
     position: relative;
     overflow: hidden;
     opacity: 0;
-    animation: fadeUp 1s 1.5s forwards, pulse 3s 2.5s infinite;
+    animation: fadeUp 1s 1.5s forwards;
   }
   @keyframes pulse {
     0%, 100% { box-shadow: 0 10px 30px rgba(201, 123, 146, 0.4); }
@@ -235,8 +236,7 @@
 
   /* ===== Спасибо, что ты есть ===== */
   .thanks {
-    background: rgba(255, 255, 255, 0.5);
-    backdrop-filter: blur(10px);
+    background: rgba(255, 255, 255, 0.72);
     border-radius: 30px;
     padding: 60px 40px;
     margin: 0 auto;
@@ -523,6 +523,14 @@
     100% { transform: translateY(100vh) rotate(720deg); opacity: 0; }
   }
 
+  /* ===== Слабое соединение / слабое устройство / экономия трафика ===== */
+  html.lite #heartsBg, html.lite .counters::before { display: none; }
+  html.lite nav { animation: none; }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation-duration: .01s !important; animation-delay: 0s !important; transition-duration: .01s !important; }
+    #heartsBg { display: none; }
+  }
+
   /* ===== Адаптив ===== */
   @media (max-width: 768px) {
     nav { padding: 15px 20px; flex-direction: column; gap: 10px; }
@@ -685,31 +693,37 @@
 </footer>
 
 <script>
-  // ===== Плавающие сердечки =====
-  const heartsBg = document.getElementById('heartsBg');
-  const symbols = ['♡', '❤', '✿', '❀', '♥'];
-  const colors = ['#e8a4b8', '#c97b92', '#d4a574', '#f4c2d0'];
+  // ===== Режим для слабого интернета / слабого телефона =====
+  const conn = navigator.connection || navigator.mozConnection || {};
+  const lite = !!(conn.saveData || /(^|-)2g$/.test(conn.effectiveType || '') ||
+    (navigator.deviceMemory && navigator.deviceMemory <= 2) ||
+    (navigator.hardwareConcurrency && navigator.hardwareConcurrency <= 2));
+  if (lite) document.documentElement.classList.add('lite');
 
-  function createHeart() {
+  // ===== Плавающие сердечки: создаются один раз, без постоянной работы скрипта =====
+  const heartsBg = document.getElementById('heartsBg');
+  const symbols = ['♡', '♥', '✿', '❀', '♡'];
+  const colors = ['#e8a4b8', '#c97b92', '#d4a574', '#f4c2d0'];
+  const heartCount = lite ? 0 : (innerWidth < 700 ? 7 : 12);
+  for (let i = 0; i < heartCount; i++) {
     const h = document.createElement('div');
+    const dur = 12 + Math.random() * 14;
     h.className = 'heart';
-    h.textContent = symbols[Math.floor(Math.random() * symbols.length)];
-    h.style.left = Math.random() * 100 + '%';
-    h.style.fontSize = (16 + Math.random() * 24) + 'px';
-    h.style.color = colors[Math.floor(Math.random() * colors.length)];
-    h.style.animationDuration = (10 + Math.random() * 15) + 's';
-    h.style.animationDelay = Math.random() * 2 + 's';
+    h.textContent = symbols[i % symbols.length];
+    h.style.left = Math.random() * 96 + '%';
+    h.style.fontSize = (16 + Math.random() * 22) + 'px';
+    h.style.color = colors[i % colors.length];
+    h.style.animationDuration = dur + 's';
+    h.style.animationDelay = (-Math.random() * dur) + 's';
     heartsBg.appendChild(h);
-    setTimeout(() => h.remove(), 25000);
   }
-  for (let i = 0; i < 15; i++) setTimeout(createHeart, i * 400);
-  setInterval(createHeart, 1500);
 
   // ===== Появление при скролле =====
   const observer = new IntersectionObserver((entries) => {
     entries.forEach(entry => {
       if (entry.isIntersecting) {
         entry.target.classList.add('visible');
+        observer.unobserve(entry.target);
         // Запуск счётчиков
         if (entry.target.classList.contains('counters')) {
           animateCounters();
@@ -740,68 +754,120 @@
     });
   }
 
-  // ===== Конфетти при отправке формы =====
-  // >>> ВСТАВЬТЕ СЮДА АДРЕС ВАШЕГО WORKER (см. инструкцию) <<<
+  // ===== Отправка сообщения: быстро, с повторами и очередью на случай плохой связи =====
   const WORKER_URL = 'https://mama-bot.tujmetovila04.workers.dev';
+  const QKEY = 'mama_outbox_v1';
+  const form = document.getElementById('thanksForm');
+  const btn = document.getElementById('sendBtn');
+  const statusEl = document.getElementById('sendStatus');
+  let queue = [];
+  try { queue = JSON.parse(localStorage.getItem(QKEY) || '[]'); } catch (e) {}
+  const saveQ = () => { try { localStorage.setItem(QKEY, JSON.stringify(queue)); } catch (e) {} };
+  const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+  const setStatus = (t, cls) => { statusEl.className = cls || ''; statusEl.textContent = t; };
 
-  document.getElementById('thanksForm').addEventListener('submit', async (e) => {
-    e.preventDefault();
-    const form = e.target;
-    const btn = document.getElementById('sendBtn');
-    const status = document.getElementById('sendStatus');
-    const text = document.getElementById('thanksText').value.trim();
-    const name = document.getElementById('fromName').value.trim();
-    if (!text) return;
-
-    status.className = '';
-    status.textContent = 'Отправляю…';
-    btn.disabled = true;
-
+  async function postOnce(item, timeout) {
+    const ctl = new AbortController();
+    const tm = setTimeout(() => ctl.abort(), timeout);
     try {
-      if (WORKER_URL.includes('ВАШ-WORKER')) throw new Error('not-configured');
+      // text/plain: браузер не делает лишний предварительный запрос, это быстрее на медленной сети
       const res = await fetch(WORKER_URL, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name, text })
+        headers: { 'Content-Type': 'text/plain;charset=UTF-8' },
+        body: JSON.stringify(item),
+        keepalive: true,
+        cache: 'no-store',
+        signal: ctl.signal
       });
-      if (!res.ok) throw new Error('bad-response');
-      launchConfetti();
-      status.textContent = 'Мамочка, спасибо! ♡ Твоя любовь отправлена прямо в сердце.';
-      form.reset();
-    } catch (err) {
-      status.className = 'err';
-      status.textContent = err.message === 'not-configured'
-        ? 'Бот ещё не подключён. Сообщение пока никуда не ушло.'
-        : 'Не получилось отправить. Проверьте интернет и попробуйте ещё раз.';
-    } finally {
-      btn.disabled = false;
-    }
-  });
+      return res.status;
+    } finally { clearTimeout(tm); }
+  }
 
-  function launchConfetti() {
-    const colors = ['#e8a4b8', '#c97b92', '#d4a574', '#f4c2d0', '#fff5ec'];
-    for (let i = 0; i < 80; i++) {
-      const c = document.createElement('div');
-      c.className = 'confetti';
-      c.style.left = Math.random() * 100 + 'vw';
-      c.style.background = colors[Math.floor(Math.random() * colors.length)];
-      c.style.animationDuration = (2 + Math.random() * 2) + 's';
-      c.style.animationDelay = Math.random() * 0.5 + 's';
-      c.style.borderRadius = Math.random() > 0.5 ? '50%' : '0';
-      document.body.appendChild(c);
-      setTimeout(() => c.remove(), 4000);
+  // 'ok' доставлено, 'drop' сервер отклонил, 'retry' нет связи, попробуем позже
+  async function sendItem(item) {
+    const limits = [7000, 10000, 14000];
+    for (let a = 0; a < limits.length; a++) {
+      if (!navigator.onLine) return 'retry';
+      try {
+        const st = await postOnce(item, limits[a]);
+        if (st >= 200 && st < 300) return 'ok';
+        if (st === 400 || st === 403) return 'drop';
+      } catch (e) {}
+      await sleep(500 * Math.pow(2, a) + Math.random() * 300);
+    }
+    return 'retry';
+  }
+
+  let flushing = false, retryTimer = null, backoff = 4000, deliveredNow = 0;
+  async function flush() {
+    if (flushing || !queue.length) return;
+    flushing = true;
+    clearTimeout(retryTimer);
+    const slow = setTimeout(() => setStatus('Связь медленная, но я продолжаю отправлять…'), 3500);
+    let dropped = false;
+    while (queue.length) {
+      const r = await sendItem(queue[0]);
+      if (r === 'retry') break;
+      queue.shift(); saveQ();
+      if (r === 'ok') deliveredNow++; else dropped = true;
+    }
+    clearTimeout(slow);
+    flushing = false;
+    if (queue.length) {
+      setStatus('Сейчас нет надёжной связи. Сообщение сохранено и отправится само, как только появится интернет ♡');
+      retryTimer = setTimeout(flush, backoff);
+      backoff = Math.min(backoff * 2, 60000);
+    } else {
+      backoff = 4000;
+      if (dropped) setStatus('Не удалось отправить сообщение. Попробуйте написать ещё раз.', 'err');
+      else if (deliveredNow) { setStatus('Мамочка, спасибо! ♡ Твоя любовь доставлена прямо в сердце.'); deliveredNow = 0; }
     }
   }
 
-  // ===== Параллакс для HERO =====
-  window.addEventListener('scroll', () => {
-    const scrolled = window.pageYOffset;
-    const hero = document.querySelector('.hero h1');
-    if (hero && scrolled < window.innerHeight) {
-      hero.style.transform = `translateY(${scrolled * 0.3}px)`;
-      hero.style.opacity = 1 - scrolled / 600;
-    }
+  form.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const text = document.getElementById('thanksText').value.trim();
+    const name = document.getElementById('fromName').value.trim();
+    if (!text) { document.getElementById('thanksText').focus(); return; }
+    queue.push({ id: Date.now().toString(36) + Math.random().toString(36).slice(2, 8), name, text });
+    saveQ();                      // сообщение уже сохранено, даже если вкладку закроют
+    launchConfetti();
+    form.reset();                 // имя «Илья» вернётся само
+    setStatus('Отправляю…');
+    btn.disabled = true; setTimeout(() => { btn.disabled = false; }, 1500);
+    flush();
   });
+
+  // «Прогрев» соединения, пока человек печатает: отправка потом проходит быстрее
+  let warmed = false;
+  document.getElementById('thanksText').addEventListener('focus', () => {
+    if (warmed) return; warmed = true;
+    fetch(WORKER_URL, { cache: 'no-store' }).catch(() => {});
+  });
+
+  // Если связь появилась или человек вернулся на вкладку, досылаем сохранённое
+  window.addEventListener('online', () => { backoff = 4000; flush(); });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) flush(); });
+  if (queue.length) { setStatus('Отправляю сохранённое сообщение…'); flush(); }
+
+  // ===== Конфетти: один контейнер, меньше элементов на слабых устройствах =====
+  function launchConfetti() {
+    const n = lite ? 18 : (innerWidth < 700 ? 40 : 70);
+    const palette = ['#e8a4b8', '#c97b92', '#d4a574', '#f4c2d0', '#fff5ec'];
+    const box = document.createElement('div');
+    for (let i = 0; i < n; i++) {
+      const c = document.createElement('div');
+      c.className = 'confetti';
+      c.style.left = Math.random() * 100 + 'vw';
+      c.style.background = palette[i % palette.length];
+      c.style.animationDuration = (2 + Math.random() * 1.6) + 's';
+      c.style.animationDelay = Math.random() * 0.4 + 's';
+      c.style.borderRadius = i % 2 ? '50%' : '0';
+      box.appendChild(c);
+    }
+    document.body.appendChild(box);
+    setTimeout(() => box.remove(), 4200);
+  }
 </script>
 
 </body>
